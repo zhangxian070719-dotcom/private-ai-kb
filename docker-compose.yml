@@ -1,0 +1,70 @@
+services:
+  # 1. Local LLM server (Ollama)
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      - OLLAMA_KEEP_ALIVE=24h
+      - OLLAMA_NUM_PARALLEL=2
+    # 端口不对外暴露 仅内部服务可访问
+    expose:
+      - 11434
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # 2. Backend API (FastAPI)
+  backend:
+    build: ./backend
+    volumes:
+      - kb_data:/data
+    environment:
+      - OLLAMA_BASE=http://ollama:11434
+      - EMBED_MODEL=bge-m3:latest
+      - LLM_MODEL=qwen2.5:7b
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # 3. Frontend (Nginx)
+  frontend:
+    image: nginx:alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./frontend/index.html:/usr/share/nginx/html/index.html:ro
+      - ./frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # 4. Model initializer (pulls models on startup)
+  init:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_data:/root/.ollama
+    entrypoint: ["/bin/sh"]
+    command: |
+      -c "
+      echo 'Waiting for Ollama...'
+      sleep 5
+      echo 'Pulling embedding model: bge-m3...'
+      ollama pull bge-m3:latest
+      echo 'Pulling LLM model: qwen2.5:7b...'
+      ollama pull qwen2.5:7b
+      echo 'Models ready!'
+      touch /root/.ollama/.models_ready
+      "
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+volumes:
+  ollama_data:
+  kb_data:

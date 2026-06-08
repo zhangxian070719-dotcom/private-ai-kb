@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Private AI KB</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; background: #f5f5f7; color: #1d1d1f; min-height: 100vh; }
+
+.container { max-width: 960px; margin: 0 auto; padding: 40px 20px; }
+
+h1 { font-size: 28px; font-weight: 700; margin-bottom: 4px; letter-spacing: -0.5px; }
+.sub { font-size: 14px; color: #86868b; margin-bottom: 32px; }
+.sub .ollama-status { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+.sub .ollama-status.online { background: #30d158; }
+.sub .ollama-status.offline { background: #ff453a; }
+
+.card { background: #fff; border-radius: 16px; padding: 24px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+.card h2 { font-size: 16px; font-weight: 600; margin-bottom: 16px; }
+
+/* Upload zone */
+.upload-zone { border: 2px dashed #d2d2d7; border-radius: 12px; padding: 40px; text-align: center; cursor: pointer; transition: all 0.2s; }
+.upload-zone:hover { border-color: #0071e3; background: #f5f9ff; }
+.upload-zone.dragover { border-color: #0071e3; background: #e8f0fe; }
+.upload-zone .icon { font-size: 36px; margin-bottom: 8px; }
+.upload-zone .label { font-size: 14px; color: #1d1d1f; }
+.upload-zone .hint { font-size: 12px; color: #86868b; margin-top: 4px; }
+.upload-zone input[type="file"] { display: none; }
+
+/* Upload progress */
+.upload-progress { margin-top: 12px; }
+.upload-progress .item { display: flex; align-items: center; gap: 8px; padding: 8px 0; font-size: 13px; }
+.upload-progress .spinner { width: 16px; height: 16px; border: 2px solid #e5e5ea; border-top-color: #0071e3; border-radius: 50%; animation: spin 0.6s linear infinite; flex-shrink: 0; }
+.upload-progress .check { color: #30d158; font-weight: bold; }
+.upload-progress .fail { color: #ff453a; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Document list */
+.doc-list { }
+.doc-item { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #f0f0f2; }
+.doc-item:last-child { border-bottom: none; }
+.doc-item .name { font-size: 14px; font-weight: 500; }
+.doc-item .meta { font-size: 11px; color: #86868b; }
+.doc-item .del { background: none; border: none; color: #ff453a; cursor: pointer; font-size: 14px; padding: 4px 8px; border-radius: 4px; }
+.doc-item .del:hover { background: #fff2f2; }
+.doc-empty { text-align: center; padding: 24px; color: #86868b; font-size: 13px; }
+
+/* Search */
+.query-row { display: flex; gap: 8px; margin-bottom: 16px; }
+.query-row input { flex: 1; padding: 10px 14px; border: 1px solid #d2d2d7; border-radius: 10px; font-size: 14px; outline: none; transition: border-color 0.2s; }
+.query-row input:focus { border-color: #0071e3; box-shadow: 0 0 0 3px rgba(0,113,227,0.1); }
+.query-row button { padding: 10px 24px; background: #0071e3; color: #fff; border: none; border-radius: 10px; font-size: 14px; font-weight: 500; cursor: pointer; transition: background 0.2s; white-space: nowrap; }
+.query-row button:hover { background: #0060c9; }
+.query-row button:disabled { background: #c4c4c6; cursor: not-allowed; }
+
+.answer { background: #f5f9ff; border-radius: 12px; padding: 16px; margin-bottom: 12px; font-size: 14px; line-height: 1.6; }
+.answer.loading { animation: pulse 1.5s infinite; }
+.answer .label { font-size: 11px; color: #86868b; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
+
+.sources { }
+.source-item { font-size: 12px; color: #86868b; padding: 4px 0; }
+
+/* Loading state */
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+/* Toast */
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #1d1d1f; color: #fff; padding: 10px 20px; border-radius: 10px; font-size: 13px; opacity: 0; transition: opacity 0.3s; pointer-events: none; }
+.toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Private AI KB</h1>
+  <p class="sub">
+    <span class="ollama-status" id="ollamaDot"></span>
+    <span id="ollamaText">检查中…</span>
+    · <span id="docCount">0</span> 篇文档
+  </p>
+
+  <!-- Upload -->
+  <div class="card">
+    <h2>📄 上传文档</h2>
+    <div class="upload-zone" id="dropZone">
+      <div class="icon">📁</div>
+      <div class="label">拖拽文件到此处 或 点击选择</div>
+      <div class="hint">支持 PDF · Word · TXT · Markdown</div>
+      <input type="file" id="fileInput" multiple accept=".pdf,.docx,.txt,.md">
+    </div>
+    <div class="upload-progress" id="uploadProgress"></div>
+  </div>
+
+  <!-- Documents -->
+  <div class="card">
+    <h2>📚 文档列表</h2>
+    <div class="doc-list" id="docList"></div>
+  </div>
+
+  <!-- Query -->
+  <div class="card">
+    <h2>🔍 提问</h2>
+    <div class="query-row">
+      <input type="text" id="queryInput" placeholder="输入你的问题，比如：公司年假政策是什么？" autocomplete="off">
+      <button id="queryBtn">提问</button>
+    </div>
+    <div id="answerArea"></div>
+    <div id="sourcesArea"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const API = '/api';
+
+// ---- Toast ----
+let toastTimer;
+function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+// ---- Health ----
+async function checkHealth() {
+    const dot = document.getElementById('ollamaDot');
+    const text = document.getElementById('ollamaText');
+    try {
+        const r = await fetch(`${API}/health`);
+        const d = await r.json();
+        if (d.ollama) {
+            dot.className = 'ollama-status online';
+            text.textContent = 'Ollama 在线';
+        } else {
+            dot.className = 'ollama-status offline';
+            text.textContent = 'Ollama 离线 (正在拉取模型…)';
+        }
+        document.getElementById('docCount').textContent = d.docs_count;
+    } catch {
+        dot.className = 'ollama-status offline';
+        text.textContent = '后端不可达';
+    }
+}
+
+// ---- Upload ----
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('dragover'); handleFiles(e.dataTransfer.files); });
+fileInput.addEventListener('change', () => { handleFiles(fileInput.files); fileInput.value = ''; });
+
+async function handleFiles(files) {
+    const progress = document.getElementById('uploadProgress');
+    for (const file of files) {
+        const item = document.createElement('div');
+        item.className = 'item';
+        item.innerHTML = `<div class="spinner"></div><span>${file.name}</span>`;
+        progress.appendChild(item);
+
+        const form = new FormData();
+        form.append('file', file);
+        try {
+            const r = await fetch(`${API}/upload`, { method: 'POST', body: form });
+            if (!r.ok) throw new Error((await r.json()).detail || '上传失败');
+            item.innerHTML = `<span class="check">✓</span><span>${file.name}</span>`;
+            loadDocuments();
+            checkHealth();
+        } catch(e) {
+            item.innerHTML = `<span class="fail">✗</span><span>${file.name}: ${e.message}</span>`;
+        }
+    }
+}
+
+// ---- Documents ----
+async function loadDocuments() {
+    const list = document.getElementById('docList');
+    try {
+        const r = await fetch(`${API}/documents`);
+        const d = await r.json();
+        const docs = d.documents || [];
+        if (docs.length === 0) {
+            list.innerHTML = '<div class="doc-empty">暂无文档，上传一些文件开始吧</div>';
+            return;
+        }
+        list.innerHTML = docs.map(doc => `
+            <div class="doc-item">
+                <div>
+                    <div class="name">${escapeHtml(doc.filename)}</div>
+                    <div class="meta">${doc.added} · id: ${doc.id}</div>
+                </div>
+                <button class="del" onclick="deleteDoc('${doc.id}', '${escapeHtml(doc.filename)}')">删除</button>
+            </div>
+        `).join('');
+    } catch {
+        list.innerHTML = '<div class="doc-empty">加载失败</div>';
+    }
+}
+
+async function deleteDoc(id, name) {
+    if (!confirm(`确认删除「${name}」?`)) return;
+    try {
+        await fetch(`${API}/documents/${id}`, { method: 'DELETE' });
+        toast('已删除');
+        loadDocuments();
+        checkHealth();
+    } catch(e) {
+        toast('删除失败: ' + e.message);
+    }
+}
+
+function escapeHtml(s) {
+    const div = document.createElement('div');
+    div.textContent = s;
+    return div.innerHTML;
+}
+
+// ---- Query ----
+const queryInput = document.getElementById('queryInput');
+const queryBtn = document.getElementById('queryBtn');
+const answerArea = document.getElementById('answerArea');
+const sourcesArea = document.getElementById('sourcesArea');
+
+queryBtn.addEventListener('click', doQuery);
+queryInput.addEventListener('keydown', e => { if (e.key === 'Enter') doQuery(); });
+
+async function doQuery() {
+    const q = queryInput.value.trim();
+    if (!q) return;
+
+    queryBtn.disabled = true;
+    queryBtn.textContent = '思考中…';
+    answerArea.innerHTML = '<div class="answer loading">🤔 正在查询知识库…</div>';
+    sourcesArea.innerHTML = '';
+
+    try {
+        const r = await fetch(`${API}/query?text=${encodeURIComponent(q)}&top_k=5`);
+        if (!r.ok) throw new Error((await r.json()).detail || '查询失败');
+        const d = await r.json();
+
+        answerArea.innerHTML = `<div class="answer"><div class="label">回答</div>${escapeHtml(d.answer)}</div>`;
+
+        if (d.sources && d.sources.length > 0) {
+            sourcesArea.innerHTML = '<div class="label" style="font-size:11px;color:#86868b;margin-bottom:4px;">来源</div>' +
+                d.sources.map(s => `<div class="source-item">📄 ${escapeHtml(s.text)} <span style="color:#0071e3">(${(s.score * 100).toFixed(1)}%)</span></div>`).join('');
+        }
+    } catch(e) {
+        answerArea.innerHTML = `<div class="answer" style="background:#fff2f2;">❌ ${escapeHtml(e.message)}</div>`;
+    }
+
+    queryBtn.disabled = false;
+    queryBtn.textContent = '提问';
+}
+
+// ---- Init ----
+checkHealth();
+loadDocuments();
+setInterval(checkHealth, 30000);
+</script>
+</body>
+</html>
